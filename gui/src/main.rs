@@ -34,6 +34,9 @@ const LICENSE_TEXT: &str = concat!(
     include_str!("../assets/icons/LICENSE.txt"),
 );
 const BYTES_PER_GIB: u64 = 1024 * 1024 * 1024;
+/// Lowest preset. It ran a large mod pack only with long pauses, so it is
+/// always shown with a notice.
+const TIGHT_GB: u64 = 4;
 
 // ---------------------------------------------------------------------------
 // messages
@@ -301,7 +304,9 @@ impl State {
     fn warnings(&self, gb: u64) -> Vec<Msg> {
         let mut out = Vec::new();
         let value = self.gb_text(gb);
-        if self.mode == ModeSel::Balanced {
+        if self.mode != ModeSel::Custom && gb == TIGHT_GB {
+            out.push(fill("warning.tight", &[("value", value.clone())]));
+        } else if self.mode == ModeSel::Balanced {
             out.push(Msg::Key("warning.heavyNeeds"));
         }
         if let Some(rec) = self.recommendation(Mode::Heavy)
@@ -965,6 +970,7 @@ fn strategy_view(state: &State) -> StrategyView {
     // `None` means three different things: detection has not finished yet, it
     // failed, or the machine really is below the recommendation threshold.
     let note = |value: Option<u64>| match value {
+        Some(TIGHT_GB) => i18n.tp("strategy.tightNote", &[("value", &state.gb_text(TIGHT_GB))]),
         Some(gb) => state.gb_text(gb),
         None if !state.detected => i18n.t("memory.detecting").to_string(),
         None if state.total_bytes().is_none() => i18n.t("memory.unavailable").to_string(),
@@ -1952,5 +1958,47 @@ mod tests {
             strategy_view(&state).heavy_note.as_str(),
             state.i18n.t("strategy.unavailable")
         );
+    }
+
+    /// The 4 GB presets must say they are tight, once, and a hand-typed 4 GB
+    /// must not be labelled as a preset.
+    #[test]
+    fn four_gb_presets_carry_exactly_one_tight_warning() {
+        let keys = |state: &State, gb: u64| -> Vec<&'static str> {
+            state
+                .warnings(gb)
+                .iter()
+                .filter_map(|msg| match msg {
+                    Msg::Key(key) => Some(*key),
+                    Msg::Fill(key, _) => Some(*key),
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut state = state();
+        state.detected = true;
+        for (total_gb, mode, expected) in [
+            (8, ModeSel::Heavy, vec!["warning.tight"]),
+            (8, ModeSel::Balanced, vec!["warning.tight"]),
+            (8, ModeSel::Custom, vec![]),
+            (16, ModeSel::Heavy, vec![]),
+            (16, ModeSel::Balanced, vec!["warning.tight"]),
+            (24, ModeSel::Heavy, vec![]),
+            (24, ModeSel::Balanced, vec!["warning.heavyNeeds"]),
+        ] {
+            state.memory = Some(MemoryInfo {
+                total_bytes: total_gb * BYTES_PER_GIB,
+                available_bytes: total_gb * BYTES_PER_GIB,
+            });
+            state.mode = mode;
+            state.custom_text = "4".to_string();
+            let gb = state.pending_gb().expect("every row has a value");
+            assert_eq!(
+                keys(&state, gb),
+                expected,
+                "{total_gb} GB, mode {}",
+                mode.index()
+            );
+        }
     }
 }

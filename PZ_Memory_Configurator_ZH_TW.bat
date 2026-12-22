@@ -32,7 +32,7 @@ param(
 )
 
 Add-Type -AssemblyName System.Runtime.Serialization
-$script:PzVersion = '2.1.0'
+$script:PzVersion = '2.2.0'
 
 # ---------------------------------------------------------------------------
 # Internal helpers
@@ -271,13 +271,11 @@ function Get-PzMemoryRecommendation {
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][long]$TotalBytes)
 
-    if ($TotalBytes -le 0) { return $null }
-    if ($TotalBytes -lt 8589934592L) { return $null }
-
-    $totalGb = [double]$TotalBytes / 1073741824.0
-    $recommended = [Math]::Floor([Math]::Min($totalGb * 0.8, $totalGb - 4.0))
-    if ($recommended -lt 1) { return $null }
-    return [int]$recommended
+    # Some firmware reports slightly less than the labelled size, so each tier starts half a GB early.
+    if ($TotalBytes -ge 24GB - 512MB) { return 8 }
+    if ($TotalBytes -ge 16GB - 512MB) { return 6 }
+    if ($TotalBytes -ge 8GB - 512MB) { return 4 }
+    return $null
 }
 
 function Get-PzConfiguration {
@@ -518,7 +516,8 @@ function Get-PzUiStrings {
         CurrentUnknown  = '目前記憶體上限：無法讀取（設定檔可能已損壞）'
         ReadFailed      = '讀取設定檔失敗：{0}'
         Recommend       = '建議上限：{0} GB'
-        RecommendHow    = '重度 MOD 起始策略：min(實體記憶體 x 80%, 實體記憶體 - 4 GB)，向下取整；不是官方最佳值。'
+        RecommendHow    = '大型模組包的起始建議：電腦記憶體 8 GB 以上設 4 GB、16 GB 以上設 6 GB、24 GB 以上設 8 GB；不是官方或所有人的最佳值。'
+        RecommendTight  = '4 GB 跑大型模組包很勉強，遊戲可能停頓，也不保證夠用。若伺服器有玩家端建議值，請優先核對。'
         RecommendNone   = '實體記憶體小於 8 GB，不提供自動建議值；你仍可自行輸入數值。'
         NoteHeader      = '說明：'
         NoteNotUsed     = '- 這是「上限」，不會立刻占用記憶體，也不代表遊戲一定會用到。'
@@ -580,7 +579,8 @@ function Get-PzUiStrings {
         CurrentUnknown  = '当前内存上限：无法读取（配置文件可能已损坏）'
         ReadFailed      = '读取配置文件失败：{0}'
         Recommend       = '推荐上限：{0} GB'
-        RecommendHow    = '重度 MOD 起始策略：min(物理内存 x 80%, 物理内存 - 4 GB)，向下取整；不是官方最优值。'
+        RecommendHow    = '大型模组包的起始建议：电脑内存 8 GB 以上设 4 GB、16 GB 以上设 6 GB、24 GB 以上设 8 GB；不是官方或所有人的最佳值。'
+        RecommendTight  = '4 GB 跑大型模组包很勉强，游戏可能停顿，也不保证够用。如果服务器有玩家端建议值，请优先核对。'
         RecommendNone   = '物理内存小于 8 GB，不提供自动推荐值；你仍然可以自己输入数值。'
         NoteHeader      = '说明：'
         NoteNotUsed     = '- 这是「上限」，不会立刻占用内存，也不代表游戏一定会用到。'
@@ -642,7 +642,8 @@ function Get-PzUiStrings {
         CurrentUnknown  = 'Current memory limit: unreadable (the configuration file may be damaged)'
         ReadFailed      = 'Reading the configuration file failed: {0}'
         Recommend       = 'Recommended limit: {0} GB'
-        RecommendHow    = 'Heavy-mod starting policy: floor(min(physical RAM x 80%, physical RAM - 4 GB)); not an official optimum.'
+        RecommendHow    = 'Starting suggestion for large mod packs: 4 GB with 8 GB of RAM or more, 6 GB with 16 GB or more, 8 GB with 24 GB or more; not an official or universal best value.'
+        RecommendTight  = '4 GB is very tight for large mod packs: the game may stutter, and it may not be enough. If the server gives a player-side recommendation, check that first.'
         RecommendNone   = 'Physical memory is below 8 GB, so no automatic recommendation is offered; you can still enter a value yourself.'
         NoteHeader      = 'Notes:'
         NoteNotUsed     = '- This is an upper limit. It is not reserved up front and the game may never use all of it.'
@@ -751,7 +752,7 @@ function Invoke-PzConfigurator {
     $freeBytes = 0L
     try {
         # Sum the installed memory modules: Win32_ComputerSystem.TotalPhysicalMemory hides the
-        # hardware-reserved region, which would push a 16 GB machine down to an 11 GB suggestion.
+        # hardware-reserved region, which could push a 16 GB machine down to the 8 GB tier.
         $modules = Get-CimInstance -ClassName Win32_PhysicalMemory -ErrorAction Stop
         $sum = ($modules | Measure-Object -Property Capacity -Sum).Sum
         if ($sum -and $sum -gt 0) { $totalBytes = [long]$sum }
@@ -859,6 +860,7 @@ function Invoke-PzConfigurator {
     if ($null -ne $recommended) {
         Write-Host ($strings.Recommend -f $recommended) -ForegroundColor Green
         Write-Host $strings.RecommendHow
+        if ($recommended -eq 4) { Write-Host $strings.RecommendTight -ForegroundColor Yellow }
     }
     elseif ($totalBytes -gt 0) {
         Write-Host $strings.RecommendNone -ForegroundColor Yellow

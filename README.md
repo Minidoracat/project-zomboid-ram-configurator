@@ -17,7 +17,7 @@ No Python, Java installation or additional packages are needed. The tool uses Wi
 
 The launchers use `-NoProfile`, so your personal PowerShell startup scripts are not loaded. `-ExecutionPolicy Bypass` applies only to that PowerShell process: it does not change your permanent execution policy or override organizational policy. Only run downloads from sources you trust.
 
-Current version: **v2.1.0**. See [Releases](https://github.com/Minidoracat/project-zomboid-ram-configurator/releases) for the Windows GUI, all three standalone BAT files, license notices and SHA256 checksums.
+Current version: **v2.2.0**. See [Releases](https://github.com/Minidoracat/project-zomboid-ram-configurator/releases) for the Windows GUI, all three standalone BAT files, license notices and SHA256 checksums.
 
 ## Rust + Slint GUI
 
@@ -27,7 +27,7 @@ The GUI and BAT work independently. The GUI provides three strategies, Tradition
 
 ![English native GUI preview](gui/screenshots/en.png)
 
-Native GUI screenshot using a sample configuration. Memory figures depend on the computer and its current usage.
+Native GUI screenshot using a sample configuration and simulated memory figures for a 16 GB PC. Your figures depend on the computer and its current usage.
 
 The interface embeds Noto Sans TC and Noto Sans SC Regular/Medium (weights 400/500) and Lucide operation icons; players do not need to install fonts or copy an assets folder. The EXE, taskbar and window header use the same original, PZ-inspired weathered RAM/zombie-hand icon, not an official Project Zomboid logo.
 
@@ -45,7 +45,7 @@ The standalone output is `gui\dist\pz-ram-configurator.exe`. To select a folder 
 .\gui\dist\pz-ram-configurator.exe --game-dir "D:\SteamLibrary\steamapps\common\ProjectZomboid" --language en
 ```
 
-Heavy mods uses 80% and Leave room for other apps uses 50%, each capped at installed RAM minus 4 GB and rounded down. Neither automatic recommendation is offered below 8 GB. These are starting policies, not benchmarks; BAT behavior is unchanged. Confirmed target/backup changes are rejected, but the short compare-to-commit window is not a cross-process atomic compare-and-swap. Preserve recovery files if Windows reports a partial replacement failure.
+Heavy mods uses the same values as the BAT; Leave room for other apps uses 2 GB less when the PC has 16 GB of RAM or more. See [Starting suggestion for large mod packs](#starting-suggestion-for-large-mod-packs) for both. Confirmed target/backup changes are rejected, but the short compare-to-commit window is not a cross-process atomic compare-and-swap. Preserve recovery files if Windows reports a partial replacement failure.
 
 Run native tests and static checks from `gui` so its `.cargo/config.toml` static-CRT settings apply:
 
@@ -75,30 +75,28 @@ BAT menu:
 
 Applying or restoring requires confirmation. Only `y` proceeds; Enter or another response cancels. Changes take effect on the next game launch. The tool never lowers your current setting automatically.
 
-The GUI uses on-window strategies, confirm buttons and restore — not this numbered menu. Three strategies, appearance and language switching belong to the GUI; BAT still has only the options above, with unchanged strategies.
+The GUI uses on-window strategies, confirm buttons and restore — not this numbered menu. Three strategies, appearance and language switching belong to the GUI; BAT still has only the options above.
 
-## Heavy-mod recommendation
+## Starting suggestion for large mod packs
 
-The recommendation uses the **sum of installed memory-module capacities**, not the amount left free by background applications:
+The suggestion uses the **installed memory capacity**, not the amount left free by background applications:
 
-`floor(min(physical RAM × 80%, physical RAM − 4 GB))`
+| Installed RAM | Heavy mods (GUI and BAT) | Leave room for other apps (GUI only) |
+| --- | --- | --- |
+| Below 8 GB | none | none |
+| 8 GB to below 16 GB | 4 GB (very tight) | 4 GB (very tight) |
+| 16 GB to below 24 GB | 6 GB | 4 GB (very tight) |
+| 24 GB or more | 8 GB | 6 GB |
 
-| Installed RAM | Recommended limit |
-| --- | --- |
-| 8 GB | 4 GB |
-| 12 GB | 8 GB |
-| 16 GB | 12 GB |
-| 24 GB | 19 GB |
-| 32 GB | 25 GB |
-| 64 GB | 51 GB |
+Here, GB means 1024³ bytes, matching the JVM's `g` unit. Some computers report slightly less than their labelled size, so the capacity is rounded to the nearest whole GB before choosing a row: a PC that reports 15.8 GB counts as 16 GB.
 
-Here, GB means 1024³ bytes, matching the JVM's `g` unit.
-
-- This is a **starting policy for heavy mods**, not an official PZ optimum or a benchmark result.
+- This is a **starting suggestion for large mod packs**, not an official PZ value or the best value for everyone.
+- The values are conservative estimates from memory use measured with one large mod pack (game version 42.23.0) on one PC with 96 GB of RAM. They were **not tested on 8 GB or 16 GB PCs**. In that test a 3 GB limit ran out of memory when moving between towns, 4 GB finished but could pause, and 6 GB and 8 GB showed no such pauses. With a 12 GB limit the whole game used 13.6–18.1 GB.
+- 4 GB is very tight for a large mod pack: the game may stutter, and it may not be enough.
 - `-Xmx` caps the Java heap. It does not allocate the entire amount immediately and is not a cap on total process memory. Increasing it does not guarantee more FPS.
-- Below 8 GB, automatic recommendations are disabled but custom input remains available. If installed RAM cannot be detected, only restore/quit are available.
+- Below 8 GB, no suggestion is offered but custom input remains available. If installed RAM cannot be detected, only restore/quit are available.
 - Custom values must be positive whole numbers **below installed RAM**. They may exceed the recommendation.
-- Values above the recommendation, below the current limit, or close to/above the free RAM measured during startup trigger warnings before confirmation. Leaving 4 GB is not a guarantee that every background workload will fit.
+- Values above the recommendation, below the current limit, or close to/above the free RAM measured during startup trigger warnings before confirmation. The suggestion does not guarantee that every background workload will fit.
 - This changes the player's client configuration, not dedicated-server startup parameters. Do not copy a server host's RAM allocation without checking that it is intended for clients.
 
 ## Backups and safe writes

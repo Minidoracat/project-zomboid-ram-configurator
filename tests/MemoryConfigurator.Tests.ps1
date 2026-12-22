@@ -159,11 +159,22 @@ Write-Host "PZ Memory Configurator 回歸測試"
 
 try {
 
-    Invoke-Case '建議值公式：80% 與「總量 - 4GB」取小後向下取整' {
+    Invoke-Case '建議值分級：8／16／24 GB 分界，略低於標示容量仍算同一級' {
         $rows = @(
-            @{ Bytes = 8GB;          Expected = 4 },
-            @{ Bytes = 24GB;         Expected = 19 },
-            @{ Bytes = 16GB - 128MB; Expected = 11 }
+            @{ Bytes = 8GB - 512MB;      Expected = 4 },
+            @{ Bytes = 7.9 * 1GB;        Expected = 4 },
+            @{ Bytes = 8GB;              Expected = 4 },
+            @{ Bytes = 12GB;             Expected = 4 },
+            @{ Bytes = 16GB - 512MB - 1; Expected = 4 },
+            @{ Bytes = 16GB - 512MB;     Expected = 6 },
+            @{ Bytes = 15.8 * 1GB;       Expected = 6 },
+            @{ Bytes = 16GB;             Expected = 6 },
+            @{ Bytes = 24GB - 512MB - 1; Expected = 6 },
+            @{ Bytes = 24GB - 512MB;     Expected = 8 },
+            @{ Bytes = 23.8 * 1GB;       Expected = 8 },
+            @{ Bytes = 24GB;             Expected = 8 },
+            @{ Bytes = 32GB;             Expected = 8 },
+            @{ Bytes = 96GB;             Expected = 8 }
         )
         foreach ($row in $rows) {
             $actual = Get-PzMemoryRecommendation -TotalBytes ([long]$row.Bytes)
@@ -171,8 +182,8 @@ try {
         }
     }
 
-    Invoke-Case '建議值：不足 8GiB 或偵測失敗時回傳 $null' {
-        foreach ($bytes in @(0, -1, (8GB - 1))) {
+    Invoke-Case '建議值：不到 8 GB 級或偵測失敗時回傳 $null' {
+        foreach ($bytes in @(0, -1, 7GB, (8GB - 512MB - 1))) {
             $actual = Get-PzMemoryRecommendation -TotalBytes ([long]$bytes)
             Assert-Equal $null $actual ("{0} bytes 不應給建議值" -f $bytes)
         }

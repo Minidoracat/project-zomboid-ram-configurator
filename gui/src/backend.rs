@@ -97,9 +97,9 @@ pub struct MemoryInfo {
 /// Recommendation strategy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// Heavy mod lists: 80% of physical memory.
+    /// Large mod packs: 4, 6 or 8 GB depending on physical memory.
     Heavy,
-    /// Leave plenty for the rest of the system: 50% of physical memory.
+    /// One tier below `Heavy`, but never under 4 GB.
     Balanced,
 }
 
@@ -117,22 +117,25 @@ pub struct RestorePlan {
 // Recommendation and input validation
 // ---------------------------------------------------------------------------
 
-/// `floor(min(total * factor, total - 4 GiB))` in whole gigabytes, or `None`
-/// below 8 GiB of physical memory (and when detection failed, i.e. `0`).
+/// Starting limit in whole gigabytes for the 8, 16 and 24 GB memory tiers, or
+/// `None` below the first tier (and when detection failed, i.e. `0`).
 pub fn recommendation(total_bytes: u64, mode: Mode) -> Option<u64> {
-    if total_bytes < 8 * GIB {
+    // Some firmware reports slightly less than the labelled size, so each tier
+    // starts half a GB early.
+    let at_least = |gb: u64| total_bytes >= gb * GIB - GIB / 2;
+    let (heavy, balanced) = if at_least(24) {
+        (8, 6)
+    } else if at_least(16) {
+        (6, 4)
+    } else if at_least(8) {
+        (4, 4)
+    } else {
         return None;
-    }
-    let total_gb = total_bytes as f64 / GIB as f64;
-    let factor = match mode {
-        Mode::Heavy => 0.8,
-        Mode::Balanced => 0.5,
     };
-    let value = (total_gb * factor).min(total_gb - 4.0).floor();
-    if value < 1.0 {
-        return None;
-    }
-    Some(value as u64)
+    Some(match mode {
+        Mode::Heavy => heavy,
+        Mode::Balanced => balanced,
+    })
 }
 
 /// Parse a user supplied gigabyte value. Only a plain ASCII positive integer of
@@ -1261,18 +1264,32 @@ mod tests {
     }
 
     #[test]
-    fn recommendation_takes_the_smaller_of_the_share_and_the_reserve() {
-        assert_eq!(recommendation(8 * GIB, Mode::Heavy), Some(4));
-        assert_eq!(recommendation(24 * GIB, Mode::Heavy), Some(19));
-        assert_eq!(
-            recommendation(16 * GIB - 128 * 1024 * 1024, Mode::Heavy),
-            Some(11)
-        );
-        assert_eq!(recommendation(16 * GIB, Mode::Balanced), Some(8));
-        assert_eq!(recommendation(64 * GIB, Mode::Balanced), Some(32));
-        for total in [0, 1, 8 * GIB - 1] {
-            assert_eq!(recommendation(total, Mode::Heavy), None, "{total} bytes");
-            assert_eq!(recommendation(total, Mode::Balanced), None, "{total} bytes");
+    fn recommendation_follows_the_memory_tiers() {
+        let gib = |value: f64| (value * GIB as f64) as u64;
+        let half = GIB / 2;
+        let rows = [
+            (0, None),
+            (7 * GIB, None),
+            (8 * GIB - half - 1, None),
+            (8 * GIB - half, Some((4, 4))),
+            (gib(7.9), Some((4, 4))),
+            (8 * GIB, Some((4, 4))),
+            (12 * GIB, Some((4, 4))),
+            (16 * GIB - half - 1, Some((4, 4))),
+            (16 * GIB - half, Some((6, 4))),
+            (gib(15.8), Some((6, 4))),
+            (16 * GIB, Some((6, 4))),
+            (24 * GIB - half - 1, Some((6, 4))),
+            (24 * GIB - half, Some((8, 6))),
+            (gib(23.8), Some((8, 6))),
+            (24 * GIB, Some((8, 6))),
+            (32 * GIB, Some((8, 6))),
+            (96 * GIB, Some((8, 6))),
+        ];
+        for (total, expected) in rows {
+            let actual = [Mode::Heavy, Mode::Balanced].map(|mode| recommendation(total, mode));
+            let expected = [expected.map(|row| row.0), expected.map(|row| row.1)];
+            assert_eq!(actual, expected, "{total} bytes");
         }
     }
 
